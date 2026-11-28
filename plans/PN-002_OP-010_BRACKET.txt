@@ -1,0 +1,4 @@
+Diameter	Micrometer	10	-0.1	+0.1
+Length	Digital Vernier	60	-0.5	+0.5
+Width	Digital Vernier	20	-0.3	+0.3
+Depth	Digital Vernier	5	-0.2	+0.2

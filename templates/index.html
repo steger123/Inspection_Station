@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Online Inspection Station</title>
+
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+<style>
+/* ── TAB 1 HOME: 2-column layout ─────────────────────────────────────────── */
+.home-outer {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  height: 80vh;
+  padding: 0 6vw;
+  gap: 4vw;
+}
+.home-left {
+  flex: 1 1 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.home-right {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  min-width: 220px;
+}
+.inspector-photo-wrap {
+  width: 270px;
+  height: 330px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 3px solid var(--border, #444);
+  background: var(--bg-card, #1e1e2e);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.inspector-photo-placeholder {
+  font-size: 72px;
+  opacity: 0.35;
+  line-height: 1;
+  user-select: none;
+}
+.inspector-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 14px;
+}
+.inspector-name {
+  font-family: Consolas, monospace;
+  font-size: 1.3rem;
+  color: var(--txt-primary, #e0e0e0);
+  letter-spacing: 0.04em;
+  text-align: center;
+  min-height: 1.8em;
+}
+/* NEW */
+.home-mic-wrap {
+  position: relative;       /* anchor for absolute .mic-hint */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 32px;     /* room for the hint text below the button */
+}
+.home-mic-btn {
+  font-size: 1.8rem !important;
+  width: 32px !important;
+  height: 32px !important;
+}
+</style>
+
+</head>
+<body>
+
+<!-- ═══════════════════  TAB BAR  ═══════════════════════════════════════ -->
+<div class="tab-bar">
+  <button class="tab-btn active" data-tab="tab-home">Home</button>
+  <button class="tab-btn"        data-tab="tab-inspplans">Plans</button>
+  <button class="tab-btn"        data-tab="tab-inspection" id="btnTabInspection" disabled title="Select a plan and click ▶ Start first">Inspection</button>
+  <button class="tab-btn"        data-tab="tab-runchart">Charts</button>
+</div>
+
+<!-- ═══════════════════  TAB 1 — Home  ═══════════════════════════════════ -->
+<div id="tab-home" class="tab-panel active">
+  <div class="home-outer">
+
+    <!-- LEFT column: App label -->
+    <div class="home-left">
+      <span class="app-label">Online Inspection Station</span>
+    </div>
+
+    <!-- RIGHT column: Inspector photo + name + mic -->
+    <div class="home-right">
+
+      <!-- Inspector photo area -->
+      <div class="inspector-photo-wrap" id="inspectorPhotoWrap">
+        <div class="inspector-photo-placeholder" id="inspectorPhotoPlaceholder">
+          <span>&#128100;</span>
+        </div>
+        <img id="inspectorPhoto" class="inspector-photo" src="" alt="Inspector" style="display:none;"/>
+      </div>
+
+      <!-- Inspector name -->
+      <div class="inspector-name" id="inspectorName">&#8212;</div>
+
+      <!-- Mic button + hint -->
+      <div class="home-mic-wrap">
+        <button id="homeMicBtn" class="btn-mic home-mic-btn" title="Hold to speak your name">&#127908;</button>
+        <div class="waveform" id="homeWaveform">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <div class="mic-hint" id="homeMicHint">Hold to say your name</div>
+      </div>
+
+    </div><!-- /home-right -->
+  </div><!-- /home-outer -->
+
+  <!-- "Not found" popup modal -->
+  <div class="modal-overlay" id="homeModalOverlay">
+    <div class="modal-box">
+      <div class="modal-icon" style="color:var(--nok-red-lt)">&#9888;</div>
+      <div class="modal-title">Operator Not Found</div>
+      <div class="modal-message">No operator found in the database.<br>Please contact your supervisor.</div>
+      <button class="modal-btn" id="homeModalClose">OK</button>
+    </div>
+  </div>
+
+</div><!-- /tab-home -->
+
+<!-- ═══════════════════  TAB 2 — inspPlans  ══════════════════════════════ -->
+<div id="tab-inspplans" class="tab-panel">
+
+  <div class="ip-wrap">
+    <table id="ipTable">
+      <thead>
+        <tr>
+          <th class="ip-col-nr">Sr Nr</th>
+          <th>Part Number</th>
+          <th>Part Name</th>
+          <th>Operation</th>
+          <th class="ip-col-insp">Inspection</th>
+        </tr>
+      </thead>
+      <tbody id="ipTbody">
+        <!-- populated dynamically by loadPlans() on tab click -->
+      </tbody>
+    </table>
+    <div id="ipNoPlans" class="rc-nodata" style="display:none;">
+      No plan files found. Add .txt files to the plans/ folder.
+    </div>
+  </div>
+
+</div><!-- /tab-inspplans -->
+
+<!-- ═══════════════════  TAB 3 — Inspection  ══════════════ -->
+<div id="tab-inspection" class="tab-panel">
+
+  <!-- Header -->
+  <div class="header">
+    <span class="status-badge" id="statusBadge">● READY</span>
+  </div>
+
+  <!-- Card row font-family:Consolas, monospace; -->
+  <div class="card-row">
+    <div class="card" id="measCard">
+      <span class="card-title">Current Measurement</span>
+      <span class="value-label" id="valueLabel">0.000</span>
+      <span class="unit-label">mm</span>
+    </div>
+    <div class="spc-panel" id="spcPanel">
+      <span class="spc-title">SPC — Process Capability</span>
+      <div class="table-wrap">
+        <table class="spc-table" id="spcTable">
+          <thead>
+            <tr>
+              <th>Feature</th><th>n</th><th>Mean</th>
+              <th>Std Dev</th><th>Cp</th><th>Cpk</th><th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="spcTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inspection table -->
+  <div class="table-wrap">
+    <table id="inspTable">
+      <thead>
+        <tr>
+          <th style="width:48px">Nr</th>
+          <th>Feature</th><th>Instrument</th><th>Nominal</th>
+          <th>Min Tol</th><th>Max Tol</th><th>Measured</th><th>Result</th>
+        </tr>
+      </thead>
+      <tbody id="inspTbody"></tbody>
+    </table>
+  </div>
+
+  <!-- Transcription preview strip (shown after voice recognition) -->
+  <div class="transcribe-strip" id="transcribeStrip">
+    <span class="raw-label">Heard:</span>
+    <span class="raw-text" id="rawText"></span>
+    <span class="arrow">→</span>
+    <span class="num-text" id="numText"></span>
+  </div>
+
+  <!-- Input + Buttons -->
+  <div class="btn-row">
+    <input id="measInput" class="meas-input" type="text"
+           placeholder="Type or use mic → e.g. 10.004" autocomplete="off"/>
+    <button id="recordBtn" class="btn btn-primary">Save Measurement</button>
+    <div class="mic-wrap">
+      <button id="micBtn" class="btn-mic" title="Hold to speak">🎤</button>
+      <div class="waveform" id="waveform">
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div class="mic-hint" id="micHint">Hold to speak</div>
+    </div>
+    <button id="skipBtn" class="btn btn-secondary">Skip →</button>
+  </div>
+
+  <!-- Verdict modal -->
+  <div class="modal-overlay" id="modalOverlay">
+    <div class="modal-box">
+      <div class="modal-icon"    id="modalIcon">✔</div>
+      <div class="modal-title"   id="modalTitle">Inspection Complete</div>
+      <div class="modal-message" id="modalMessage"></div>
+      <button class="modal-btn"  id="modalClose">OK</button>
+    </div>
+  </div>
+
+  <!-- Error toast -->
+  <div class="toast" id="toast"></div>
+
+</div><!-- /tab-inspection -->
+
+<!-- ═══════════════════  TAB 4 — runChart  ═══════════════════════════════ -->
+<div id="tab-runchart" class="tab-panel">
+  <div class="rc-wrap">
+    <div class="rc-header">
+      <span class="rc-title">Run Charts :</span>
+      <span class="rc-filename" id="rcFilename">—</span>
+    </div>
+    <div id="rcNoData" class="rc-nodata" style="display:none;">
+      No inspection data found. Complete an inspection first.
+    </div>
+    <div id="rcCharts"></div>
+  </div>
+</div><!-- /tab-runchart -->
+
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════════════
+   Tab switching
+═══════════════════════════════════════════════════════════════════════════ */
+function switchTab(tabId) {
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+  document.querySelector(`.tab-btn[data-tab="${tabId}"]`).classList.add("active");
+  document.getElementById(tabId).classList.add("active");
+  if (tabId === "tab-runchart")  loadRunCharts();
+  if (tabId === "tab-inspplans") loadPlans();
+}
+
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Plans — fetch /api/plans and render rows into #ipTbody
+═══════════════════════════════════════════════════════════════════════════ */
+async function loadPlans() {
+  const tbody    = document.getElementById("ipTbody");
+  const noPlans  = document.getElementById("ipNoPlans");
+  tbody.innerHTML = "";
+  noPlans.style.display = "none";
+
+  let payload;
+  try {
+    const res = await fetch("/api/plans");
+    payload   = await res.json();
+  } catch (err) {
+    noPlans.textContent   = "Network error loading plans.";
+    noPlans.style.display = "block";
+    return;
+  }
+
+  if (!payload.ok || !payload.plans || payload.plans.length === 0) {
+    noPlans.textContent   = payload.message || "No plan files found. Add .txt files to the plans/ folder.";
+    noPlans.style.display = "block";
+    return;
+  }
+
+  payload.plans.forEach((plan, i) => {
+    const tr = document.createElement("tr");
+    if (i % 2 !== 0) tr.classList.add("row-alt");
+
+    // Sr Nr
+    const tdNr = document.createElement("td");
+    tdNr.className   = "ip-col-nr";
+    tdNr.textContent = plan.nr;
+    tr.appendChild(tdNr);
+
+    // Part Number
+    const tdPn = document.createElement("td");
+    tdPn.dataset.field = "partnr";
+    tdPn.textContent   = plan.part_number;
+    tr.appendChild(tdPn);
+
+    // Part Name
+    const tdName = document.createElement("td");
+    tdName.dataset.field = "partname";
+    tdName.textContent   = plan.part_name;
+    tr.appendChild(tdName);
+
+    // Operation
+    const tdOp = document.createElement("td");
+    tdOp.dataset.field = "op";
+    tdOp.textContent   = plan.operation;
+    tr.appendChild(tdOp);
+
+    // Start button
+    const tdBtn = document.createElement("td");
+    tdBtn.className = "ip-col-insp";
+    const btn = document.createElement("button");
+    btn.className        = "btn-start";
+    btn.dataset.row      = plan.nr;
+    btn.textContent      = "▶ Start";
+    tdBtn.appendChild(btn);
+    tr.appendChild(tdBtn);
+
+    tbody.appendChild(tr);
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   runChart — load latest CSV and render one Chart.js chart per feature
+═══════════════════════════════════════════════════════════════════════════ */
+// Keep track of Chart instances so we can destroy them on reload
+const _rcChartInstances = [];
+
+async function loadRunCharts() {
+  const rcCharts  = document.getElementById("rcCharts");
+  const rcNoData  = document.getElementById("rcNoData");
+  const rcFilename = document.getElementById("rcFilename");
+
+  // Destroy previous Chart.js instances to avoid canvas reuse errors
+  while (_rcChartInstances.length) _rcChartInstances.pop().destroy();
+  rcCharts.innerHTML = "";
+  rcNoData.style.display = "none";
+
+  let payload;
+  try {
+    const res = await fetch("/api/latest_csv");
+    payload   = await res.json();
+  } catch (err) {
+    rcNoData.textContent   = "Network error loading chart data.";
+    rcNoData.style.display = "block";
+    return;
+  }
+
+  if (!payload.ok || !payload.rows || payload.rows.length === 0) {
+    rcFilename.textContent  = "—";
+    rcNoData.textContent    = payload.message || "No inspection data found. Complete an inspection first.";
+    rcNoData.style.display  = "block";
+    return;
+  }
+
+  rcFilename.textContent = payload.filename;
+
+  const features = payload.features;   // [{name, nominal, lsl, usl}, …]
+  const rows     = payload.rows;       // [[v0,v1,v2,v3], …] one array per part
+
+  // X-axis labels: Part 1, Part 2, …
+  const labels = rows.map((_, i) => `Part ${i + 1}`);
+
+  /* ── Drag-to-scroll helper — attaches mouse drag scrolling to a container ── */
+  function addDragScroll(el) {
+    let isDown  = false;
+    let startX  = 0;
+    let scrollStart = 0;
+
+    el.addEventListener("mousedown", e => {
+      isDown      = true;
+      startX      = e.pageX;
+      scrollStart = el.scrollLeft;
+      el.classList.add("dragging");
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (!isDown) return;
+      isDown = false;
+      el.classList.remove("dragging");
+    });
+
+    el.addEventListener("mousemove", e => {
+      if (!isDown) return;
+      e.preventDefault();
+      const dx = e.pageX - startX;
+      el.scrollLeft = scrollStart - dx;
+    });
+
+    // Prevent Chart.js tooltip click interference during drag
+    el.addEventListener("click", e => {
+      if (Math.abs(el.scrollLeft - scrollStart) > 4) e.stopPropagation();
+    }, true);
+  }
+
+  features.forEach((feat, fi) => {
+    // Measured values for this feature across all parts
+    const values = rows.map(r => (r[fi] !== "" && r[fi] !== null ? parseFloat(r[fi]) : null));
+
+    // ── Build chart block ─────────────────────────────────────────────────
+    const block = document.createElement("div");
+    block.className = "rc-chart-block";
+
+    const titleEl = document.createElement("div");
+    titleEl.className   = "rc-chart-title";
+    titleEl.textContent = `${feat.name}  ·  Nominal ${feat.nominal}  |  LSL ${feat.lsl}  USL ${feat.usl}`;
+    block.appendChild(titleEl);
+
+    const wrap = document.createElement("div");
+    wrap.className = "rc-canvas-wrap";
+
+    const inner = document.createElement("div");
+    inner.className = "rc-canvas-inner";
+    // 60px per data point, minimum 500px — canvas grows with data
+    const canvasWidth = Math.max(500, labels.length * 60);
+    inner.style.minWidth = canvasWidth + "px";
+
+    const canvas = document.createElement("canvas");
+    canvas.width  = canvasWidth;
+    canvas.height = 220;
+    inner.appendChild(canvas);
+    wrap.appendChild(inner);
+    block.appendChild(wrap);
+    rcCharts.appendChild(block);
+
+    // Attach drag-to-scroll to this chart's scroll container
+    addDragScroll(wrap);
+
+    // ── Spec limit annotation datasets (horizontal lines) ─────────────────
+    const nominalLine = Array(labels.length).fill(feat.nominal);
+    const uslLine     = Array(labels.length).fill(feat.usl);
+    const lslLine     = Array(labels.length).fill(feat.lsl);
+
+    const chart = new Chart(canvas, {
+      type: "line",
+      data: {
+        labels,
+        datasets: [
+          {
+            label: "Measured",
+            data: values,
+            borderColor: "#7eb8f7",
+            backgroundColor: "rgba(126,184,247,0.12)",
+            pointBackgroundColor: values.map(v => {
+              if (v === null) return "transparent";
+              return (v >= feat.lsl && v <= feat.usl) ? "#4caf84" : "#e05c5c";
+            }),
+            pointRadius: 5,
+            pointHoverRadius: 7,
+            borderWidth: 2,
+            tension: 0.25,
+            spanGaps: false,
+            order: 1,
+          },
+          {
+            label: "Nominal",
+            data: nominalLine,
+            borderColor: "rgba(255,220,80,0.7)",
+            borderWidth: 1.5,
+            borderDash: [6, 4],
+            pointRadius: 0,
+            fill: false,
+            order: 2,
+          },
+          {
+            label: "USL",
+            data: uslLine,
+            borderColor: "rgba(224,92,92,0.75)",
+            borderWidth: 1.5,
+            borderDash: [4, 4],
+            pointRadius: 0,
+            fill: false,
+            order: 3,
+          },
+          {
+            label: "LSL",
+            data: lslLine,
+            borderColor: "rgba(224,92,92,0.75)",
+            borderWidth: 1.5,
+            borderDash: [4, 4],
+            pointRadius: 0,
+            fill: false,
+            order: 4,
+          },
+        ],
+      },
+      options: {
+        responsive: false,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: {
+            labels: {
+              color: "#aaa",
+              font: { family: "Consolas, monospace", size: 11 },
+              boxWidth: 20,
+            },
+          },
+          tooltip: {
+            backgroundColor: "#1e1e2e",
+            borderColor: "#444",
+            borderWidth: 1,
+            titleColor: "#e0e0e0",
+            bodyColor: "#ccc",
+            callbacks: {
+              label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y ?? "—"}`,
+            },
+          },
+        },
+        scales: {
+          x: {
+            ticks: { color: "#888", font: { family: "Consolas, monospace", size: 11 } },
+            grid:  { color: "rgba(255,255,255,0.06)" },
+          },
+          y: {
+            ticks: { color: "#888", font: { family: "Consolas, monospace", size: 11 } },
+            grid:  { color: "rgba(255,255,255,0.06)" },
+          },
+        },
+      },
+    });
+
+    _rcChartInstances.push(chart);
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   inspPlans — Start button → load plan file → start session → populate table
+═══════════════════════════════════════════════════════════════════════════ */
+document.getElementById("ipTbody").addEventListener("click", async e => {
+  const btn = e.target.closest(".btn-start");
+  if (!btn) return;
+
+  const row      = btn.closest("tr");
+  const partnr   = row.querySelector("td[data-field='partnr']").textContent.trim();
+  const partname = row.querySelector("td[data-field='partname']").textContent.trim();
+  const op       = row.querySelector("td[data-field='op']").textContent.trim();
+
+  // ── Step 1: load and parse the plan file ───────────────────────────────
+  const planData = await postJSON("/api/plan_data", {
+    part_number: partnr,
+    operation:   op,
+    part_name:   partname,
+  });
+
+  if (!planData.ok) {
+    showToast(planData.error || "Could not load plan file.");
+    return;
+  }
+
+  // ── Step 2: start inspection session with the loaded features ──────────
+  const startData = await postJSON("/api/start", {
+    part_number: partnr,
+    operation:   op,
+    features:    planData.features,
+  });
+
+  if (!startData.ok) {
+    showToast(startData.error || "Could not start inspection.");
+    return;
+  }
+
+  // ── Step 3: populate the inspection table with features from plan file ─
+  const state = await fetch("/api/state").then(r => r.json());
+  applyState(state);
+
+  // ── Step 4: unlock Inspection tab and switch to it ─────────────────────
+  document.getElementById("btnTabInspection").disabled = false;
+  switchTab("tab-inspection");
+  measInput.focus();
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   DOM refs
+═══════════════════════════════════════════════════════════════════════════ */
+const statusBadge      = document.getElementById("statusBadge");
+const valueLabel       = document.getElementById("valueLabel");
+const measCard         = document.getElementById("measCard");
+const spcPanel         = document.getElementById("spcPanel");
+const spcTbody         = document.getElementById("spcTbody");
+const inspTbody        = document.getElementById("inspTbody");
+const recordBtn        = document.getElementById("recordBtn");
+const skipBtn          = document.getElementById("skipBtn");
+const measInput        = document.getElementById("measInput");
+const micBtn           = document.getElementById("micBtn");
+const micHint          = document.getElementById("micHint");
+const waveform         = document.getElementById("waveform");
+const transcribeStrip  = document.getElementById("transcribeStrip");
+const rawText          = document.getElementById("rawText");
+const numText          = document.getElementById("numText");
+const modalOverlay     = document.getElementById("modalOverlay");
+const modalIcon        = document.getElementById("modalIcon");
+const modalTitle       = document.getElementById("modalTitle");
+const modalMessage     = document.getElementById("modalMessage");
+const modalClose       = document.getElementById("modalClose");
+const toast            = document.getElementById("toast");
+
+let flashTimer = null;
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Render helpers
+═══════════════════════════════════════════════════════════════════════════ */
+function renderInspTable(rows, currentRow) {
+  inspTbody.innerHTML = "";
+  rows.forEach((r, i) => {
+    const tr = document.createElement("tr");
+    if (i % 2 === 0)    tr.classList.add("row-alt");
+    if (i === currentRow) tr.classList.add("row-current");
+
+    [r.nr, r.name, r.instrument, r.nominal, r.min_tol, r.max_tol].forEach(val => {
+      const td = document.createElement("td");
+      td.classList.add("spec-col");
+      td.textContent = val;
+      tr.appendChild(td);
+    });
+
+    const tdM = document.createElement("td");
+    tdM.textContent = r.measured ?? "";
+    tr.appendChild(tdM);
+
+    const tdR = document.createElement("td");
+    if      (r.result === "OK")  { tdR.textContent = "✔  OK";  tdR.className = "result-ok";  }
+    else if (r.result === "NOK") { tdR.textContent = "✘  NOK"; tdR.className = "result-nok"; }
+    tr.appendChild(tdR);
+
+    inspTbody.appendChild(tr);
+  });
+
+  const trs = inspTbody.querySelectorAll("tr");
+  if (trs[currentRow]) trs[currentRow].scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function renderSPCTable(spcRows) {
+  spcTbody.innerHTML = "";
+  spcRows.forEach(r => {
+    const tr = document.createElement("tr");
+    [r.name, r.n, r.mean, r.std_dev, r.cp, r.cpk].forEach(val => {
+      const td = document.createElement("td");
+      td.textContent = val;
+      tr.appendChild(td);
+    });
+    const tdS = document.createElement("td");
+    tdS.textContent = r.status;
+    tdS.className   = `status-${r.status_cls}`;
+    tr.appendChild(tdS);
+    spcTbody.appendChild(tr);
+  });
+}
+
+function applyState(data) {
+  valueLabel.textContent = typeof data.last_measured === "number"
+    ? data.last_measured.toFixed(3)
+    : data.last_measured;
+
+  statusBadge.style.color = "var(--ok-green-lt)";
+  if (data.state === "COMPLETED") {
+    const allOk = data.rows.every(r => r.result === "OK");
+    statusBadge.textContent = allOk ? "● PASSED" : "● FAILED";
+    statusBadge.style.color = allOk ? "var(--ok-green-lt)" : "var(--nok-red-lt)";
+    skipBtn.textContent     = "New Part →";
+    recordBtn.disabled      = true;
+  } else {
+    statusBadge.textContent = "● " + data.state;
+    skipBtn.textContent     = "Skip →";
+    recordBtn.disabled      = false;
+  }
+
+  renderInspTable(data.rows, data.current_row);
+  renderSPCTable(data.spc_rows);
+
+  if (data.spc_visible) spcPanel.classList.add("visible");
+  else                  spcPanel.classList.remove("visible");
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Flash
+═══════════════════════════════════════════════════════════════════════════ */
+function flashDisplay(colour) {
+  if (flashTimer) clearTimeout(flashTimer);
+  valueLabel.style.color    = colour;
+  measCard.style.background = `${colour}22`;
+  measCard.style.border     = `2px solid ${colour}`;
+  flashTimer = setTimeout(restoreDisplay, 3000);
+}
+function restoreDisplay() {
+  valueLabel.style.color    = "var(--txt-primary)";
+  measCard.style.background = "var(--bg-card)";
+  measCard.style.border     = "1px solid var(--border)";
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Toast
+═══════════════════════════════════════════════════════════════════════════ */
+let toastTimer = null;
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add("show");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("show"), 4500);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Verdict modal
+═══════════════════════════════════════════════════════════════════════════ */
+function showVerdict(verdict) {
+  modalTitle.textContent   = `Inspection Complete — Part ${verdict.part_number}`;
+  modalMessage.textContent = verdict.message;
+  modalIcon.textContent    = verdict.passed ? "✔" : "✘";
+  modalIcon.style.color    = verdict.passed ? "var(--ok-green-lt)" : "var(--nok-red-lt)";
+  modalOverlay.classList.add("show");
+}
+modalClose.addEventListener("click", () => modalOverlay.classList.remove("show"));
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   API helpers
+═══════════════════════════════════════════════════════════════════════════ */
+async function postJSON(url, body = {}) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  return res.json();
+}
+
+async function submitMeasurement(raw) {
+  recordBtn.disabled = true;
+  const data = await postJSON("/api/record", { measurement: raw });
+  if (!data.ok) {
+    showToast(data.error);
+    recordBtn.disabled = false;
+    measInput.focus();
+    return;
+  }
+  measInput.value = "";
+  measInput.focus();
+  flashDisplay(data.last_result === "OK" ? "var(--ok-green)" : "var(--nok-red)");
+  applyState(data);
+  if (data.verdict) {
+    showVerdict(data.verdict);
+    // ── Auto-save measured values to CSV on server ────────────────────────
+    const saveData = await postJSON("/api/save_csv");
+    if (!saveData.ok) {
+      showToast("CSV save failed: " + (saveData.error || "unknown error"));
+    }
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Record button
+═══════════════════════════════════════════════════════════════════════════ */
+recordBtn.addEventListener("click", async () => {
+  const raw = measInput.value.trim();
+  if (!raw) { showToast("Please enter a measurement value."); return; }
+  await submitMeasurement(raw);
+});
+
+measInput.addEventListener("keydown", e => {
+  if (e.key === "Enter") recordBtn.click();
+});
+
+skipBtn.addEventListener("click", async () => {
+  const data = await postJSON("/api/skip");
+  if (data.ok) { restoreDisplay(); applyState(data); measInput.focus(); }
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   🎤  HOLD-TO-RECORD MIC BUTTON
+   Flow:
+     pointerdown  → request mic access (first time) → start MediaRecorder
+     pointerup    → stop recording → POST blob to /api/transcribe
+                  → fill input + auto-submit
+═══════════════════════════════════════════════════════════════════════════ */
+let mediaRecorder  = null;
+let audioChunks    = [];
+let micStream      = null;
+let isRecording    = false;
+
+/* setMicState: 'idle' | 'armed' | 'recording' | 'processing' */
+function setMicState(state) {
+  micBtn.classList.remove("armed", "recording", "processing");
+  waveform.classList.remove("active");
+  transcribeStrip.classList.remove("visible");
+
+  switch (state) {
+    case "armed":
+      micBtn.classList.add("armed");
+      micHint.textContent = "Release to transcribe";
+      break;
+    case "recording":
+      micBtn.classList.add("recording");
+      waveform.classList.add("active");
+      micHint.textContent = "Recording… release to send";
+      break;
+    case "processing":
+      micBtn.classList.add("processing");
+      micHint.textContent = "Transcribing…";
+      break;
+    default: // idle
+      micHint.textContent = "Hold to speak";
+  }
+}
+
+async function getMicStream() {
+  if (micStream && micStream.active) return micStream;
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    return micStream;
+  } catch (err) {
+    showToast("Microphone access denied. Allow mic in browser and reload.");
+    return null;
+  }
+}
+
+async function startRecording() {
+  if (isRecording) return;
+
+  const stream = await getMicStream();
+  if (!stream) return;
+
+  audioChunks = [];
+  isRecording = true;
+
+  // Prefer webm/opus; fall back to whatever is supported
+  const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+    ? "audio/webm;codecs=opus"
+    : MediaRecorder.isTypeSupported("audio/webm")
+      ? "audio/webm"
+      : "";
+
+  mediaRecorder = mimeType
+    ? new MediaRecorder(stream, { mimeType })
+    : new MediaRecorder(stream);
+
+  mediaRecorder.addEventListener("dataavailable", e => {
+    if (e.data && e.data.size > 0) audioChunks.push(e.data);
+  });
+
+  mediaRecorder.start(100);   // collect every 100 ms so stop() flushes fast
+  setMicState("recording");
+}
+
+async function stopRecordingAndTranscribe() {
+  if (!isRecording || !mediaRecorder) return;
+  isRecording = false;
+  setMicState("processing");
+
+  await new Promise(resolve => {
+    mediaRecorder.addEventListener("stop", resolve, { once: true });
+    mediaRecorder.stop();
+  });
+
+  const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+
+  if (blob.size < 1000) {
+    // Too short — likely just a tap
+    setMicState("idle");
+    showToast("Recording too short. Hold the mic button while speaking.");
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append("audio", blob, "measurement.webm");
+
+  try {
+    const res  = await fetch("/api/transcribe", { method: "POST", body: formData });
+    const data = await res.json();
+
+    if (!data.ok) {
+      setMicState("idle");
+      showToast(data.error || "Could not understand audio.");
+      return;
+    }
+
+    // ── Voice command: DELETE ─────────────────────────────────────────────
+    if (data.command === "DELETE") {
+      setMicState("idle");
+      const delData = await postJSON("/api/delete");
+      if (delData.ok) {
+        const actionMsg = {
+          "cleared":   "Deleted — enter new value.",
+          "went_back": "Went back — previous value deleted.",
+          "nothing":   "Nothing to delete.",
+        }[delData.action] ?? "Deleted.";
+        showToast(actionMsg);
+        restoreDisplay();
+        applyState(delData);
+        measInput.value = "";
+        measInput.focus();
+      } else {
+        showToast(delData.error || "Delete failed.");
+      }
+      return;
+    }
+
+    // ── Voice command: SKIP ───────────────────────────────────────────────
+    if (data.command === "SKIP") {
+      setMicState("idle");
+      const skipData = await postJSON("/api/skip");
+      if (skipData.ok) {
+        showToast("Skipped.");
+        restoreDisplay();
+        applyState(skipData);
+        measInput.value = "";
+        measInput.focus();
+      } else {
+        showToast(skipData.error || "Skip failed.");
+      }
+      return;
+    }
+
+    // ── Voice command: NEW ────────────────────────────────────────────────
+    if (data.command === "NEW") {
+      setMicState("idle");
+      const newData = await postJSON("/api/skip");
+      if (newData.ok) {
+        showToast("New part started.");
+        restoreDisplay();
+        applyState(newData);
+        measInput.value = "";
+        measInput.focus();
+      } else {
+        showToast(newData.error || "Could not start new part.");
+      }
+      return;
+    }
+
+    // Show transcript strip
+    rawText.textContent = data.raw;
+    numText.textContent = data.text;
+    transcribeStrip.classList.add("visible");
+
+    // Fill input and auto-submit
+    measInput.value = data.text;
+    setMicState("idle");
+    await submitMeasurement(data.text);
+
+  } catch (err) {
+    setMicState("idle");
+    showToast("Network error during transcription.");
+  }
+}
+
+/* ── Pointer events (works for mouse AND touch/stylus) ─────────────────── */
+micBtn.addEventListener("pointerdown", async e => {
+  e.preventDefault();   // prevent text selection, context menu on mobile
+  micBtn.setPointerCapture(e.pointerId);
+  await startRecording();
+});
+
+micBtn.addEventListener("pointerup",     () => stopRecordingAndTranscribe());
+micBtn.addEventListener("pointercancel", () => stopRecordingAndTranscribe());
+
+// Prevent context menu on long press (mobile)
+micBtn.addEventListener("contextmenu", e => e.preventDefault());
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   🎤  HOME TAB — INSPECTOR NAME RECOGNITION
+   Hold homeMicBtn → record audio → POST to /api/transcribe_name
+   On success: show inspector photo + name
+   On failure: show "No operator found" popup
+═══════════════════════════════════════════════════════════════════════════ */
+const homeMicBtn         = document.getElementById("homeMicBtn");
+const homeMicHint        = document.getElementById("homeMicHint");
+const homeWaveform       = document.getElementById("homeWaveform");
+const inspectorPhoto     = document.getElementById("inspectorPhoto");
+const inspectorPhotoPlaceholder = document.getElementById("inspectorPhotoPlaceholder");
+const inspectorName      = document.getElementById("inspectorName");
+const homeModalOverlay   = document.getElementById("homeModalOverlay");
+const homeModalClose     = document.getElementById("homeModalClose");
+
+homeModalClose.addEventListener("click", () => homeModalOverlay.classList.remove("show"));
+
+let homeMR       = null;   // MediaRecorder for Home tab
+let homeChunks   = [];
+let homeRecording = false;
+let homeStream   = null;
+
+function setHomeMicState(state) {
+  homeMicBtn.classList.remove("armed", "recording", "processing");
+  homeWaveform.classList.remove("active");
+  switch (state) {
+    case "recording":
+      homeMicBtn.classList.add("recording");
+      homeWaveform.classList.add("active");
+      homeMicHint.textContent = "Recording… release to identify";
+      break;
+    case "processing":
+      homeMicBtn.classList.add("processing");
+      homeMicHint.textContent = "Identifying…";
+      break;
+    default:
+      homeMicHint.textContent = "Hold to say your name";
+  }
+}
+
+async function getHomeStream() {
+  if (homeStream && homeStream.active) return homeStream;
+  try {
+    homeStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    return homeStream;
+  } catch {
+    return null;
+  }
+}
+
+async function homeStartRecording() {
+  if (homeRecording) return;
+  const stream = await getHomeStream();
+  if (!stream) {
+    homeMicHint.textContent = "Mic access denied — check browser settings";
+    return;
+  }
+  homeChunks   = [];
+  homeRecording = true;
+  const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+    ? "audio/webm;codecs=opus"
+    : MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+  homeMR = mimeType
+    ? new MediaRecorder(stream, { mimeType })
+    : new MediaRecorder(stream);
+  homeMR.addEventListener("dataavailable", e => {
+    if (e.data && e.data.size > 0) homeChunks.push(e.data);
+  });
+  homeMR.start(100);
+  setHomeMicState("recording");
+}
+
+async function homeStopAndIdentify() {
+  if (!homeRecording || !homeMR) return;
+  homeRecording = false;
+  setHomeMicState("processing");
+
+  await new Promise(resolve => {
+    homeMR.addEventListener("stop", resolve, { once: true });
+    homeMR.stop();
+  });
+
+  const blob = new Blob(homeChunks, { type: homeMR.mimeType || "audio/webm" });
+  if (blob.size < 500) {
+    setHomeMicState("idle");
+    homeMicHint.textContent = "Too short — hold while speaking";
+    return;
+  }
+
+  const fd = new FormData();
+  fd.append("audio", blob, "name.webm");
+
+  try {
+    const res  = await fetch("/api/transcribe_name", { method: "POST", body: fd });
+    const data = await res.json();
+
+    if (!data.ok) {
+      setHomeMicState("idle");
+      // Show popup regardless of error type
+      homeModalOverlay.classList.add("show");
+      // Reset display
+      inspectorPhoto.style.display = "none";
+      inspectorPhotoPlaceholder.style.display = "flex";
+      inspectorName.textContent = "\u2014";
+      return;
+    }
+
+    // Success — show photo and name
+    inspectorPhoto.src = data.image_url;
+    inspectorPhoto.onload  = () => {
+      inspectorPhoto.style.display        = "block";
+      inspectorPhotoPlaceholder.style.display = "none";
+    };
+    inspectorPhoto.onerror = () => {
+      // Image failed to load even though server found it
+      inspectorPhoto.style.display        = "none";
+      inspectorPhotoPlaceholder.style.display = "flex";
+    };
+    inspectorName.textContent = data.name;
+    setHomeMicState("idle");
+
+  } catch {
+    setHomeMicState("idle");
+    homeMicHint.textContent = "Network error — try again";
+  }
+}
+
+homeMicBtn.addEventListener("pointerdown", async e => {
+  e.preventDefault();
+  homeMicBtn.setPointerCapture(e.pointerId);
+  await homeStartRecording();
+});
+homeMicBtn.addEventListener("pointerup",     () => homeStopAndIdentify());
+homeMicBtn.addEventListener("pointercancel", () => homeStopAndIdentify());
+homeMicBtn.addEventListener("contextmenu",   e => e.preventDefault());
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Initial load
+═══════════════════════════════════════════════════════════════════════════ */
+(async () => {
+  const data = await fetch("/api/state").then(r => r.json());
+  applyState(data);
+
+  // Fix 3: restore Inspection tab lock state from server session
+  // If session_started is true the browser was not closed — keep tab enabled
+  // If session_started is false (new/expired session) — tab stays disabled
+  if (data.session_started) {
+    document.getElementById("btnTabInspection").disabled = false;
+  }
+
+  measInput.focus();
+})();
+</script>
+</body>
+</html>
+

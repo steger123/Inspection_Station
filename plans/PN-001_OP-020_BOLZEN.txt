@@ -1,0 +1,3 @@
+OD	Micrometer	34	-0.2	+0.2
+OD	Digital Vernier	25	-0.3	+0.3
+Length	Digital Vernier	21	-0.3	+0.3

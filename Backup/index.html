@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Paperless Inspection Station</title>
+<style>
+/* ── Tokens ──────────────────────────────────────────────────────────────── */
+:root {
+  --bg-window:      #1a1d23;
+  --bg-panel:       #22262f;
+  --bg-card:        #2b303b;
+  --border:         #383d4a;
+  --accent-blue:    #3b82f6;
+  --accent-blue-dk: #2563eb;
+  --row-alt:        #252930;
+  --txt-primary:    #e8eaf0;
+  --txt-secondary:  #8b90a0;
+  --txt-header:     #a0a8bb;
+  --ok-green:       #16a34a;
+  --ok-green-lt:    #22c55e;
+  --nok-red:        #dc2626;
+  --nok-red-lt:     #ef4444;
+  --yellow-hl:      #b45309;
+  --spc-capable:    #16a34a;
+  --spc-marginal:   #d97706;
+  --spc-incapable:  #dc2626;
+  --spc-nodata:     #383d4a;
+}
+
+/* ── Reset & Base ────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  height: 100%;
+  background: var(--bg-window);
+  color: var(--txt-primary);
+  font-family: "Segoe UI", "SF Pro Display", "Helvetica Neue", sans-serif;
+  font-size: 15px;
+}
+body { display: flex; flex-direction: column; min-height: 100vh; padding: 20px; gap: 14px; }
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.app-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  color: var(--txt-secondary);
+  text-transform: uppercase;
+}
+.status-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  color: var(--ok-green-lt);
+  transition: color .25s;
+}
+
+/* ── Card row ────────────────────────────────────────────────────────────── */
+.card-row {
+  display: flex;
+  gap: 14px;
+  align-items: stretch;
+}
+.card {
+  flex: 1;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transition: background .35s, border-color .35s;
+}
+.card-title {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  color: var(--txt-secondary);
+  text-transform: uppercase;
+}
+.value-label {
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 52px;
+  font-weight: 700;
+  color: var(--txt-primary);
+  line-height: 1.1;
+  transition: color .35s;
+}
+.unit-label {
+  font-size: 12px;
+  color: var(--txt-secondary);
+}
+
+/* ── SPC panel ───────────────────────────────────────────────────────────── */
+.spc-panel {
+  flex: 1;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+}
+.spc-panel.visible { display: flex; }
+.spc-title {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  color: var(--txt-secondary);
+  text-transform: uppercase;
+}
+
+/* ── Tables ──────────────────────────────────────────────────────────────── */
+.table-wrap { width: 100%; overflow-x: auto; }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 14px;
+}
+thead th {
+  background: var(--bg-card);
+  color: var(--txt-header);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  padding: 8px 10px;
+  border-right: 1px solid var(--border);
+  border-bottom: 2px solid var(--accent-blue);
+  text-align: center;
+  white-space: nowrap;
+}
+thead th:last-child { border-right: none; }
+tbody td {
+  padding: 0 10px;
+  height: 52px;
+  text-align: center;
+  vertical-align: middle;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  transition: background .2s, color .2s;
+}
+tbody tr:last-child td { border-bottom: none; }
+tbody td:last-child { border-right: none; }
+tbody tr.row-alt td { background: var(--row-alt); }
+tbody tr.row-current td.spec-col { background: var(--yellow-hl); color: #fff; font-weight: 600; }
+
+/* result cells */
+td.result-ok  { background: var(--ok-green)  !important; color: #fff !important; font-weight: 700; font-size: 13px; }
+td.result-nok { background: var(--nok-red)   !important; color: #fff !important; font-weight: 700; font-size: 13px; }
+
+/* SPC status cells */
+.spc-table { font-size: 13px; }
+.spc-table tbody td { height: 36px; }
+td.status-capable   { background: var(--spc-capable)   !important; color: #fff !important; font-weight: 700; }
+td.status-marginal  { background: var(--spc-marginal)  !important; color: #fff !important; font-weight: 700; }
+td.status-incapable { background: var(--spc-incapable) !important; color: #fff !important; font-weight: 700; }
+td.status-nodata    { background: var(--spc-nodata)    !important; color: var(--txt-secondary) !important; font-size: 12px; }
+
+/* ── Input + Buttons ─────────────────────────────────────────────────────── */
+.btn-row {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+.meas-input {
+  flex: 1;
+  background: var(--bg-card);
+  color: var(--txt-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 18px;
+  font-size: 18px;
+  font-family: "Consolas", monospace;
+  min-height: 52px;
+  outline: none;
+  transition: border-color .2s;
+}
+.meas-input:focus { border-color: var(--accent-blue); }
+.meas-input::placeholder { color: var(--txt-secondary); font-size: 14px; font-family: "Segoe UI", sans-serif; }
+
+.btn {
+  border: none;
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  cursor: pointer;
+  min-height: 52px;
+  padding: 0 24px;
+  transition: background .15s;
+}
+.btn-primary {
+  background: var(--accent-blue);
+  color: #fff;
+  flex: 1;
+}
+.btn-primary:hover { background: var(--accent-blue-dk); }
+.btn-primary:active { background: #1d4ed8; }
+.btn-primary:disabled { background: var(--bg-card); color: var(--txt-secondary); border: 1px solid var(--border); cursor: default; }
+
+.btn-secondary {
+  background: var(--bg-card);
+  color: var(--txt-secondary);
+  border: 1px solid var(--border);
+  min-width: 150px;
+}
+.btn-secondary:hover { background: var(--border); color: var(--txt-primary); }
+
+/* ── Verdict modal ───────────────────────────────────────────────────────── */
+.modal-overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.6);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 100;
+  opacity: 0; pointer-events: none;
+  transition: opacity .2s;
+}
+.modal-overlay.show { opacity: 1; pointer-events: all; }
+.modal-box {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 32px 40px;
+  min-width: 340px;
+  max-width: 480px;
+  text-align: center;
+  display: flex; flex-direction: column; gap: 16px;
+  transform: scale(.9);
+  transition: transform .2s;
+}
+.modal-overlay.show .modal-box { transform: scale(1); }
+.modal-icon { font-size: 40px; }
+.modal-title { font-size: 13px; font-weight: 700; letter-spacing: .1em; color: var(--txt-secondary); text-transform: uppercase; }
+.modal-message { font-size: 18px; font-weight: 600; color: var(--txt-primary); line-height: 1.5; }
+.modal-btn {
+  align-self: center;
+  background: var(--accent-blue);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 12px 36px;
+  cursor: pointer;
+  transition: background .15s;
+}
+.modal-btn:hover { background: var(--accent-blue-dk); }
+
+/* ── Error toast ─────────────────────────────────────────────────────────── */
+.toast {
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px);
+  background: #7f1d1d;
+  color: #fecaca;
+  border: 1px solid var(--nok-red);
+  border-radius: 8px;
+  padding: 12px 24px;
+  font-size: 14px;
+  max-width: 520px;
+  text-align: center;
+  z-index: 200;
+  transition: transform .3s;
+}
+.toast.show { transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <span class="app-label">Paperless Inspection Station</span>
+  <span class="status-badge" id="statusBadge">● READY</span>
+</div>
+
+<!-- Card row: measurement display + SPC panel -->
+<div class="card-row">
+  <div class="card" id="measCard">
+    <span class="card-title">Current Measurement</span>
+    <span class="value-label" id="valueLabel">0.000</span>
+    <span class="unit-label">mm</span>
+  </div>
+
+  <div class="spc-panel" id="spcPanel">
+    <span class="spc-title">SPC — Process Capability</span>
+    <div class="table-wrap">
+      <table class="spc-table" id="spcTable">
+        <thead>
+          <tr>
+            <th>Feature</th><th>n</th><th>Mean</th>
+            <th>Std Dev</th><th>Cp</th><th>Cpk</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="spcTbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Inspection table -->
+<div class="table-wrap">
+  <table id="inspTable">
+    <thead>
+      <tr>
+        <th style="width:48px">Nr</th>
+        <th>Feature</th>
+        <th>Instrument</th>
+        <th>Nominal</th>
+        <th>Min Tol</th>
+        <th>Max Tol</th>
+        <th>Measured</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody id="inspTbody"></tbody>
+  </table>
+</div>
+
+<!-- Input + Buttons -->
+<div class="btn-row">
+  <input  id="measInput"   class="meas-input" type="text"
+          placeholder="Enter measurement (e.g. 10.004)" autocomplete="off"/>
+  <button id="recordBtn"   class="btn btn-primary">⬤ Record Measurement</button>
+  <button id="skipBtn"     class="btn btn-secondary">Skip →</button>
+</div>
+
+<!-- Verdict modal -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal-box">
+    <div class="modal-icon" id="modalIcon">✔</div>
+    <div class="modal-title" id="modalTitle">Inspection Complete</div>
+    <div class="modal-message" id="modalMessage"></div>
+    <button class="modal-btn" id="modalClose">OK</button>
+  </div>
+</div>
+
+<!-- Error toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+/* ──────────────────────────────────────────────────────────────────────────
+   State & DOM refs
+────────────────────────────────────────────────────────────────────────── */
+const statusBadge = document.getElementById("statusBadge");
+const valueLabel  = document.getElementById("valueLabel");
+const measCard    = document.getElementById("measCard");
+const spcPanel    = document.getElementById("spcPanel");
+const spcTbody    = document.getElementById("spcTbody");
+const inspTbody   = document.getElementById("inspTbody");
+const recordBtn   = document.getElementById("recordBtn");
+const skipBtn     = document.getElementById("skipBtn");
+const measInput   = document.getElementById("measInput");
+const modalOverlay= document.getElementById("modalOverlay");
+const modalIcon   = document.getElementById("modalIcon");
+const modalTitle  = document.getElementById("modalTitle");
+const modalMessage= document.getElementById("modalMessage");
+const modalClose  = document.getElementById("modalClose");
+const toast       = document.getElementById("toast");
+
+let flashTimer = null;
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Render helpers
+────────────────────────────────────────────────────────────────────────── */
+function renderInspTable(rows, currentRow) {
+  inspTbody.innerHTML = "";
+  rows.forEach((r, i) => {
+    const tr = document.createElement("tr");
+    const isCurrent = (i === currentRow);
+    if (i % 2 === 0) tr.classList.add("row-alt");
+    if (isCurrent)   tr.classList.add("row-current");
+
+    const specCols = [r.nr, r.name, r.instrument, r.nominal, r.min_tol, r.max_tol];
+    specCols.forEach(val => {
+      const td = document.createElement("td");
+      td.classList.add("spec-col");
+      td.textContent = val;
+      tr.appendChild(td);
+    });
+
+    // Measured
+    const tdM = document.createElement("td");
+    tdM.textContent = r.measured ?? "";
+    tr.appendChild(tdM);
+
+    // Result
+    const tdR = document.createElement("td");
+    if (r.result === "OK") {
+      tdR.textContent = "✔  OK";
+      tdR.className   = "result-ok";
+    } else if (r.result === "NOK") {
+      tdR.textContent = "✘  NOK";
+      tdR.className   = "result-nok";
+    }
+    tr.appendChild(tdR);
+
+    inspTbody.appendChild(tr);
+  });
+
+  // Scroll current row into view
+  const rows_ = inspTbody.querySelectorAll("tr");
+  if (rows_[currentRow]) {
+    rows_[currentRow].scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+}
+
+function renderSPCTable(spcRows) {
+  spcTbody.innerHTML = "";
+  spcRows.forEach(r => {
+    const tr = document.createElement("tr");
+    [r.name, r.n, r.mean, r.std_dev, r.cp, r.cpk].forEach(val => {
+      const td = document.createElement("td");
+      td.textContent = val;
+      tr.appendChild(td);
+    });
+    const tdS = document.createElement("td");
+    tdS.textContent = r.status;
+    tdS.className   = `status-${r.status_cls}`;
+    tr.appendChild(tdS);
+    spcTbody.appendChild(tr);
+  });
+}
+
+function applyState(data) {
+  // Value display
+  valueLabel.textContent = typeof data.last_measured === "number"
+    ? data.last_measured.toFixed(3)
+    : data.last_measured;
+
+  // Status badge
+  const state = data.state;
+  const pc    = data.parts_completed;
+  statusBadge.style.color = "var(--ok-green-lt)";
+  if (state === "COMPLETED") {
+    const allOk = data.rows.every(r => r.result === "OK");
+    statusBadge.textContent = allOk ? "● PASSED" : "● FAILED";
+    statusBadge.style.color = allOk ? "var(--ok-green-lt)" : "var(--nok-red-lt)";
+    skipBtn.textContent     = "New Part →";
+    recordBtn.disabled      = true;
+  } else {
+    statusBadge.textContent = "● " + state;
+    skipBtn.textContent     = "Skip →";
+    recordBtn.disabled      = false;
+  }
+
+  // Tables
+  renderInspTable(data.rows, data.current_row);
+  renderSPCTable(data.spc_rows);
+
+  // SPC panel visibility
+  if (data.spc_visible) spcPanel.classList.add("visible");
+  else                  spcPanel.classList.remove("visible");
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Flash animation (mirrors QTimer flash in PyQt original)
+────────────────────────────────────────────────────────────────────────── */
+function flashDisplay(colour) {
+  if (flashTimer) clearTimeout(flashTimer);
+  valueLabel.style.color   = colour;
+  measCard.style.background = `${colour}22`;
+  measCard.style.border     = `2px solid ${colour}`;
+  flashTimer = setTimeout(restoreDisplay, 3000);
+}
+function restoreDisplay() {
+  valueLabel.style.color    = "var(--txt-primary)";
+  measCard.style.background = "var(--bg-card)";
+  measCard.style.border     = "1px solid var(--border)";
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Toast
+────────────────────────────────────────────────────────────────────────── */
+let toastTimer = null;
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add("show");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("show"), 4500);
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Verdict modal
+────────────────────────────────────────────────────────────────────────── */
+function showVerdict(verdict) {
+  modalTitle.textContent   = `Inspection Complete — Part ${verdict.part_number}`;
+  modalMessage.textContent = verdict.message;
+  if (verdict.passed) {
+    modalIcon.textContent       = "✔";
+    modalIcon.style.color       = "var(--ok-green-lt)";
+  } else {
+    modalIcon.textContent       = "✘";
+    modalIcon.style.color       = "var(--nok-red-lt)";
+  }
+  modalOverlay.classList.add("show");
+}
+modalClose.addEventListener("click", () => modalOverlay.classList.remove("show"));
+
+/* ──────────────────────────────────────────────────────────────────────────
+   API calls
+────────────────────────────────────────────────────────────────────────── */
+async function postJSON(url, body = {}) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return res.json();
+}
+
+recordBtn.addEventListener("click", async () => {
+  const raw = measInput.value.trim();
+  if (!raw) { showToast("Please enter a measurement value."); return; }
+  recordBtn.disabled = true;
+  const data = await postJSON("/api/record", { measurement: raw });
+  if (!data.ok) {
+    showToast(data.error);
+    recordBtn.disabled = false;
+    measInput.focus();
+    return;
+  }
+  measInput.value = "";
+  measInput.focus();
+
+  // Flash
+  const colour = data.last_result === "OK" ? "var(--ok-green)" : "var(--nok-red)";
+  flashDisplay(colour);
+
+  applyState(data);
+
+  if (data.verdict) {
+    showVerdict(data.verdict);
+  }
+});
+
+skipBtn.addEventListener("click", async () => {
+  const data = await postJSON("/api/skip");
+  if (data.ok) {
+    restoreDisplay();
+    applyState(data);
+    measInput.focus();
+  }
+});
+
+// Enter key submits measurement
+measInput.addEventListener("keydown", e => {
+  if (e.key === "Enter") recordBtn.click();
+});
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Initial load
+────────────────────────────────────────────────────────────────────────── */
+(async () => {
+  const data = await fetch("/api/state").then(r => r.json());
+  applyState(data);
+  measInput.focus();
+})();
+</script>
+</body>
+</html>
