@@ -1,0 +1,22 @@
+services:
+  inspection-station:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: inspection-station
+    ports:
+      - "5000:5000"
+    command: >
+      python -c "from app import app;
+      app.run(host='0.0.0.0', port=5000, threaded=True)"
+    volumes:
+      # Keep inspection records, plan files, and inspector images between runs.
+      - ./inspections:/app/inspections
+      - ./plans:/app/plans
+      - ./inspectors:/app/inspectors
+      # Cache the faster-whisper model so it is not downloaded on every rebuild.
+      - whisper_model_cache:/root/.cache/huggingface
+    restart: unless-stopped
+
+volumes:
+  whisper_model_cache:
